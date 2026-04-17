@@ -10,6 +10,7 @@
 //   "100644 hello.txt\0" followed by 32 raw bytes of SHA-256
 
 #include "tree.h"
+#include "index.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -130,30 +131,40 @@ int tree_serialize(const Tree *tree, void **data_out, size_t *len_out) {
 //
 // Returns 0 on success, -1 on error.
 int tree_from_index(ObjectID *id_out) {
-    // TODO: Implement recursive tree building
-    // (See Lab Appendix for logical steps)
-Index index;
-if (index_load(&index) < 0) return -1;
-Tree tree;
-tree.count = 0;
-for (int i = 0; i < index.count; i++) {
-    IndexEntry *entry = &index.entries[i];
-    TreeEntry *t = &tree.entries[tree.count];
 
-    t->mode = entry->mode;
-    strcpy(t->name, entry->path);
-    t->hash = entry->hash;
+    // Load index
+    Index index;
+    if (index_load(&index) < 0) return -1;
 
-    tree.count++;
-}
-void *data;
-size_t len;
+    // Create tree
+    Tree tree;
+    tree.count = 0;
 
-if (tree_serialize(&tree, &data, &len) < 0) return -1;
-if (object_write(OBJ_TREE, data, len, id_out) < 0) {
+    // Fill entries
+    for (int i = 0; i < index.count; i++) {
+        IndexEntry *entry = &index.entries[i];
+
+        TreeEntry *t = &tree.entries[tree.count];
+
+        t->mode = entry->mode;
+        strcpy(t->name, entry->path);
+        t->hash = entry->hash;
+
+        tree.count++;
+    }
+
+    // Serialize
+    void *data;
+    size_t len;
+    if (tree_serialize(&tree, &data, &len) < 0)
+        return -1;
+
+    // Store tree object
+    if (object_write(OBJ_TREE, data, len, id_out) < 0) {
+        free(data);
+        return -1;
+    }
+
     free(data);
-    return -1;
-}
-free(data);
-return 0;
+    return 0;
 }
