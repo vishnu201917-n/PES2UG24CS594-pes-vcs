@@ -136,5 +136,15 @@ Index index;
 if (index_load(&index) < 0) return -1;
 Tree tree;
 tree.count = 0;
+for (int i = 0; i < index.count; i++) {
+    IndexEntry *entry = &index.entries[i];
+    TreeEntry *t = &tree.entries[tree.count];
+
+    t->mode = entry->mode;
+    strcpy(t->name, entry->path);
+    t->hash = entry->hash;
+
+    tree.count++;
+}
 
 }
