@@ -123,7 +123,20 @@ int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out
     if (slash) {
     *slash = '\0';
     mkdir(dir, 0755);
-}
+    }
+    
+    char temp_path[512];
+    snprintf(temp_path, sizeof(temp_path), "%s.tmp", path);
+
+    int fd = open(temp_path, O_CREAT | O_WRONLY | O_TRUNC, 0644);
+    if (fd < 0) {
+     free(full_obj);
+     return -1;
+    }
+
+   write(fd, full_obj, total_size);
+   fsync(fd);
+   close(fd);
 }
 // Read an object from the store.
 //
