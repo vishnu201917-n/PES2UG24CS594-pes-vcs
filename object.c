@@ -210,5 +210,13 @@ else {
     free(buffer);
     return -1;
 }
+size_t data_len = size - (data_start - buffer);
+
+void *data_copy = malloc(data_len);
+memcpy(data_copy, data_start, data_len);
+
+*data_out = data_copy;
+*len_out = data_len;
+
 
 }
