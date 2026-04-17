@@ -137,6 +137,17 @@ int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out
    write(fd, full_obj, total_size);
    fsync(fd);
    close(fd);
+
+   rename(temp_path, path);
+
+   int dir_fd = open(dir, O_DIRECTORY);
+   if (dir_fd >= 0) {
+     fsync(dir_fd);
+     close(dir_fd);
+   }
+
+  free(full_obj);
+  return 0;
 }
 // Read an object from the store.
 //
