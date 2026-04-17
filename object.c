@@ -100,6 +100,12 @@ int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out
     int header_len = snprintf(header, sizeof(header), "%s %zu",
         type == OBJ_BLOB ? "blob" : (type == OBJ_TREE ? "tree" : "commit"),
         len) + 1;  // include '\0'
+    //2
+    size_t total_size = header_len + len;
+    unsigned char *full_obj = malloc(total_size);
+
+    memcpy(full_obj, header, header_len);
+    memcpy(full_obj + header_len, data, len);
 
 }
 // Read an object from the store.
