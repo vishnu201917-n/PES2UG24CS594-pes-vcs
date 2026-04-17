@@ -186,4 +186,12 @@ char path[512];
 object_path(id, path, sizeof(path));
 FILE *fp = fopen(path, "rb");
 if (!fp) return -1;
+fseek(fp, 0, SEEK_END);
+long size = ftell(fp);
+rewind(fp);
+
+unsigned char *buffer = malloc(size);
+fread(buffer, 1, size, fp);
+fclose(fp);
+
 }
