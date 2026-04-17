@@ -217,6 +217,15 @@ memcpy(data_copy, data_start, data_len);
 
 *data_out = data_copy;
 *len_out = data_len;
+ObjectID computed;
+compute_hash(buffer, size, &computed);
 
+if (memcmp(&computed, id, sizeof(ObjectID)) != 0) {
+    free(buffer);
+    free(data_copy);
+    return -1;
+}
 
+free(buffer);
+return 0;
 }
