@@ -95,6 +95,12 @@ int object_exists(const ObjectID *id) {
 // Returns 0 on success, -1 on error.
 int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out) {
     // TODO: Implement
+    //1
+    char header[64];
+    int header_len = snprintf(header, sizeof(header), "%s %zu",
+        type == OBJ_BLOB ? "blob" : (type == OBJ_TREE ? "tree" : "commit"),
+        len) + 1;  // include '\0'
+
 }
 // Read an object from the store.
 //
