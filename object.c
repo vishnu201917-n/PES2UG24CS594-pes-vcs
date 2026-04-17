@@ -184,4 +184,6 @@ int object_read(const ObjectID *id, ObjectType *type_out, void **data_out, size_
     // TODO: Implement
 char path[512];
 object_path(id, path, sizeof(path));
+FILE *fp = fopen(path, "rb");
+if (!fp) return -1;
 }
