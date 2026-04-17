@@ -194,4 +194,10 @@ unsigned char *buffer = malloc(size);
 fread(buffer, 1, size, fp);
 fclose(fp);
 
+unsigned char *data_start = memchr(buffer, '\0', size);
+if (!data_start) {
+    free(buffer);
+    return -1;
+}
+data_start++;  // move past '\0'
 }
