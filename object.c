@@ -200,4 +200,15 @@ if (!data_start) {
     return -1;
 }
 data_start++;  // move past '\0'
+if (strncmp((char*)buffer, "blob", 4) == 0)
+    *type_out = OBJ_BLOB;
+else if (strncmp((char*)buffer, "tree", 4) == 0)
+    *type_out = OBJ_TREE;
+else if (strncmp((char*)buffer, "commit", 6) == 0)
+    *type_out = OBJ_COMMIT;
+else {
+    free(buffer);
+    return -1;
+}
+
 }
