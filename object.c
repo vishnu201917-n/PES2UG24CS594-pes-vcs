@@ -94,60 +94,69 @@ int object_exists(const ObjectID *id) {
 //
 // Returns 0 on success, -1 on error.
 int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out) {
-    // TODO: Implement
-    //1
+
+    // STEP 1: Build header
     char header[64];
     int header_len = snprintf(header, sizeof(header), "%s %zu",
         type == OBJ_BLOB ? "blob" : (type == OBJ_TREE ? "tree" : "commit"),
         len) + 1;  // include '\0'
-    //2
+
+    // STEP 2: Combine header + data
     size_t total_size = header_len + len;
     unsigned char *full_obj = malloc(total_size);
 
     memcpy(full_obj, header, header_len);
     memcpy(full_obj + header_len, data, len);
-    
+
+    // STEP 3: Compute hash
     compute_hash(full_obj, total_size, id_out);
-    
+
+    // STEP 4: Deduplication
     if (object_exists(id_out)) {
-    free(full_obj);
-    return 0;
+        free(full_obj);
+        return 0;
     }
-    
+
+    // STEP 5: Get path
     char path[512];
     object_path(id_out, path, sizeof(path));
 
+    // STEP 6: Create directory
     char dir[512];
     strncpy(dir, path, sizeof(dir));
     char *slash = strrchr(dir, '/');
     if (slash) {
-    *slash = '\0';
-    mkdir(dir, 0755);
+        *slash = '\0';
+        mkdir(dir, 0755);
     }
-    
+
+    // STEP 7: Temp file
     char temp_path[512];
     snprintf(temp_path, sizeof(temp_path), "%s.tmp", path);
 
     int fd = open(temp_path, O_CREAT | O_WRONLY | O_TRUNC, 0644);
     if (fd < 0) {
-     free(full_obj);
-     return -1;
+        free(full_obj);
+        return -1;
     }
 
-   write(fd, full_obj, total_size);
-   fsync(fd);
-   close(fd);
+    // STEP 8: Write + fsync
+    write(fd, full_obj, total_size);
+    fsync(fd);
+    close(fd);
 
-   rename(temp_path, path);
+    // STEP 9: Rename (atomic)
+    rename(temp_path, path);
 
-   int dir_fd = open(dir, O_DIRECTORY);
-   if (dir_fd >= 0) {
-     fsync(dir_fd);
-     close(dir_fd);
-   }
+    // STEP 10: fsync directory
+    int dir_fd = open(dir, O_DIRECTORY);
+    if (dir_fd >= 0) {
+        fsync(dir_fd);
+        close(dir_fd);
+    }
 
-  free(full_obj);
-  return 0;
+    free(full_obj);
+    return 0;
 }
 // Read an object from the store.
 //
@@ -173,6 +182,4 @@ int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out
 // Returns 0 on success, -1 on error (file not found, corrupt, etc.).
 int object_read(const ObjectID *id, ObjectType *type_out, void **data_out, size_t *len_out) {
     // TODO: Implement
-    (void)id; (void)type_out; (void)data_out; (void)len_out;
-    return -1;
 }
