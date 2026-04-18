@@ -212,7 +212,9 @@ else {
 }
 size_t data_len = size - (data_start - buffer);
 
-void *data_copy = malloc(data_len);
+void *data_copy = malloc(data_len + 1);
+((char *)data_copy)[data_len] = '\0';  // null-terminate
+
 memcpy(data_copy, data_start, data_len);
 
 *data_out = data_copy;
