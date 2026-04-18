@@ -134,13 +134,14 @@ int tree_from_index(ObjectID *id_out) {
 
     // Load index
     Index index;
-    if (index_load(&index) < 0) return -1;
+    if (index_load(&index) < 0)
+        return -1;
 
-    // Create tree
+    // Initialize tree
     Tree tree;
     tree.count = 0;
 
-    // Fill entries
+    // Fill tree entries from index
     for (int i = 0; i < index.count; i++) {
         IndexEntry *entry = &index.entries[i];
 
@@ -153,7 +154,7 @@ int tree_from_index(ObjectID *id_out) {
         tree.count++;
     }
 
-    // Serialize
+    // Serialize tree
     void *data;
     size_t len;
     if (tree_serialize(&tree, &data, &len) < 0)
