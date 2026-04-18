@@ -16,6 +16,7 @@
 // TODO functions:     index_load, index_save, index_add
 
 #include "index.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -135,33 +136,49 @@ int index_status(const Index *index) {
 //
 // Returns 0 on success, -1 on error.
 int index_load(Index *index) {
+    FILE *f;
+    char line[1024];
+
+    if (!index) return -1;
     index->count = 0;
 
-    FILE *f = fopen(INDEX_FILE, "r");
-    if (!f) return 0;  // no file = empty index
+    f = fopen(INDEX_FILE, "r");
+    if (!f) {
+        if (errno == ENOENT) return 0;
+        return -1;
+    }
 
-    while (1) {
-        IndexEntry *e = &index->entries[index->count];
+    while (fgets(line, sizeof(line), f)) {
+        IndexEntry *entry;
+        char hex[HASH_HEX_SIZE + 1];
+        unsigned long long mtime;
+        unsigned int size;
 
-        char hash_hex[HASH_HEX_SIZE + 1];
+        if (index->count >= MAX_INDEX_ENTRIES) {
+            fclose(f);
+            return -1;
+        }
 
-        int ret = fscanf(f, "%o %64s %ld %ld %s\n",
-                         &e->mode,
-                         hash_hex,
-                         &e->mtime_sec,
-                         &e->size,
-                         e->path);
+        entry = &index->entries[index->count];
+        if (sscanf(line, "%o %64s %llu %u %511[^\n]",
+                   &entry->mode, hex, &mtime, &size, entry->path) != 5) {
+            fclose(f);
+            return -1;
+        }
 
-        if (ret != 5) break;
+        if (hex_to_hash(hex, &entry->hash) != 0) {
+            fclose(f);
+            return -1;
+        }
 
-        hex_to_hash(hash_hex, &e->hash);
+        entry->mtime_sec = (uint64_t)mtime;
+        entry->size = size;
         index->count++;
     }
 
     fclose(f);
     return 0;
 }
-
 
 // Save the index to .pes/index atomically.
 //
@@ -173,39 +190,59 @@ int index_load(Index *index) {
 //   - rename                           : atomically moving the temp file over the old index
 //
 // Returns 0 on success, -1 on error.
-int compare_entries(const void *a, const void *b) {
+int cmp_entries(const void *a, const void *b) {
     return strcmp(((IndexEntry*)a)->path, ((IndexEntry*)b)->path);
 }
 
 int index_save(const Index *index) {
+    FILE *f = NULL;
+    Index *sorted = NULL;
+    char temp_path[512];
+    int rc = -1;
 
-    char tmp_path[512];
-    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", INDEX_FILE);
+    if (!index) return -1;
 
-    FILE *f = fopen(tmp_path, "w");
-    if (!f) return -1;
+    sorted = malloc(sizeof(Index));
+    if (!sorted) return -1;
 
-    // copy to sort
-    Index temp = *index;
-    qsort(temp.entries, temp.count, sizeof(IndexEntry), compare_entries);
+    *sorted = *index;
+    qsort(sorted->entries, sorted->count, sizeof(IndexEntry), cmp_entries);
+    snprintf(temp_path, sizeof(temp_path), "%s.tmp", INDEX_FILE);
 
-    for (int i = 0; i < temp.count; i++) {
+    f = fopen(temp_path, "w");
+    if (!f) goto cleanup;
+
+    for (int i = 0; i < sorted->count; i++) {
         char hex[HASH_HEX_SIZE + 1];
-        hash_to_hex(&temp.entries[i].hash, hex);
 
-        fprintf(f, "%o %s %ld %ld %s\n",
-                temp.entries[i].mode,
-                hex,
-                temp.entries[i].mtime_sec,
-                temp.entries[i].size,
-                temp.entries[i].path);
+        hash_to_hex(&sorted->entries[i].hash, hex);
+        if (fprintf(f, "%o %s %llu %u %s\n",
+                    sorted->entries[i].mode,
+                    hex,
+                    (unsigned long long)sorted->entries[i].mtime_sec,
+                    sorted->entries[i].size,
+                    sorted->entries[i].path) < 0) {
+            goto cleanup;
+        }
     }
 
-    fflush(f);
-    fsync(fileno(f));
-    fclose(f);
+    if (fflush(f) != 0) goto cleanup;
+    if (fsync(fileno(f)) != 0) goto cleanup;
+    if (fclose(f) != 0) {
+        f = NULL;
+        goto cleanup;
+    }
+    f = NULL;
 
-    return rename(tmp_path, INDEX_FILE);
+    if (rename(temp_path, INDEX_FILE) != 0) goto cleanup;
+
+    rc = 0;
+
+cleanup:
+    if (f) fclose(f);
+    if (rc != 0) unlink(temp_path);
+    free(sorted);
+    return rc;
 }
 // Stage a file for the next commit.
 //
@@ -217,36 +254,50 @@ int index_save(const Index *index) {
 //
 // Returns 0 on success, -1 on error.
 int index_add(Index *index, const char *path) {
-
+    FILE *f = NULL;
     struct stat st;
-    if (stat(path, &st) != 0) return -1;
+    void *data = NULL;
+    size_t read_size;
+    ObjectID blob_id;
+    IndexEntry *entry;
+    int rc = -1;
 
-    FILE *f = fopen(path, "rb");
+    if (!index || !path) return -1;
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return -1;
+
+    f = fopen(path, "rb");
     if (!f) return -1;
 
-    char *data = malloc(st.st_size);
-    fread(data, 1, st.st_size, f);
-    fclose(f);
+    data = malloc((size_t)st.st_size == 0 ? 1 : (size_t)st.st_size);
+    if (!data) goto cleanup;
 
-    ObjectID id;
-    if (object_write(OBJ_BLOB, data, st.st_size, &id) != 0) {
-        free(data);
-        return -1;
+    read_size = (size_t)st.st_size;
+    if (read_size > 0 && fread(data, 1, read_size, f) != read_size) goto cleanup;
+    if (fclose(f) != 0) {
+        f = NULL;
+        goto cleanup;
+    }
+    f = NULL;
+
+    if (object_write(OBJ_BLOB, data, read_size, &blob_id) != 0) goto cleanup;
+
+    entry = index_find(index, path);
+    if (!entry) {
+        if (index->count >= MAX_INDEX_ENTRIES) goto cleanup;
+        entry = &index->entries[index->count++];
     }
 
+    entry->mode = (st.st_mode & S_IXUSR) ? 0100755 : 0100644;
+    entry->hash = blob_id;
+    entry->mtime_sec = (uint64_t)st.st_mtime;
+    entry->size = (uint32_t)st.st_size;
+    if (snprintf(entry->path, sizeof(entry->path), "%s", path) >= (int)sizeof(entry->path)) goto cleanup;
+    if (index_save(index) != 0) goto cleanup;
+
+    rc = 0;
+
+cleanup:
     free(data);
-
-    IndexEntry *e = index_find(index, path);
-
-    if (!e) {
-        e = &index->entries[index->count++];
-    }
-
-    e->mode = st.st_mode;
-    e->hash = id;
-    e->mtime_sec = st.st_mtime;
-    e->size = st.st_size;
-    strcpy(e->path, path);
-
-    return index_save(index);
+    if (f) fclose(f);
+    return rc;
 }
