@@ -2,7 +2,7 @@
 
 A lightweight Git-inspired version control system implemented in **C** that demonstrates the core concepts behind modern version control systems such as Git. PES-VCS provides snapshot-based version control using content-addressable storage, SHA-256 hashing, and tree-based repository organization.
 
-> Developed as part of the Operating Systems course at PES University.
+
 
 ---
 
